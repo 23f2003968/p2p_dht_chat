@@ -108,17 +108,81 @@ func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 
 	h.SetStreamHandler(ChatProtocol, node.handleStream)
 
-	// Initialize DHT for peer discovery
-	kadDHT, err := dht.New(ctx, h, dht.Mode(dht.ModeServer))
+	// Public IPFS bootstrap nodes (maintained by Protocol Labs)
+	bootstrapPeers := []string{
+		"/dnsaddr/bootstrap.libp2p.io/p2p/QmNnooDu7bfjPFoTZYxMNLWUQJyrVwtbZg5gBMjTezGAJN",
+		"/dnsaddr/bootstrap.libp2p.io/p2p/QmQCU2EcMqAqQPR2i9bChDtGNJchTbq5TbXJJ16u19uLTa",
+		"/dnsaddr/bootstrap.libp2p.io/p2p/QmbLHAnMoJPWSCR5Zhtx6BHJX9KiKNN6tpvbUcqanj75Nb",
+		"/dnsaddr/bootstrap.libp2p.io/p2p/QmcZf59bWwK5XFi76CZX8cbJ4BhTzzA3gU1ZjYZcYW3dwt",
+	}
+
+	// Convert bootstrap peer strings to AddrInfo
+	var bootstrapAddrInfos []peer.AddrInfo
+	for _, addrStr := range bootstrapPeers {
+		addr, err := multiaddr.NewMultiaddr(addrStr)
+		if err != nil {
+			continue
+		}
+		peerInfo, err := peer.AddrInfoFromP2pAddr(addr)
+		if err != nil {
+			continue
+		}
+		bootstrapAddrInfos = append(bootstrapAddrInfos, *peerInfo)
+	}
+
+	// Initialize DHT with bootstrap peers
+	var kadDHT *dht.IpfsDHT
+	if len(bootstrapAddrInfos) > 0 {
+		kadDHT, err = dht.New(ctx, h, 
+			dht.Mode(dht.ModeServer),
+			dht.BootstrapPeers(bootstrapAddrInfos...),
+		)
+	} else {
+		// Fallback: DHT without bootstrap (will only work locally)
+		kadDHT, err = dht.New(ctx, h, dht.Mode(dht.ModeServer))
+	}
+	
 	if err != nil {
 		return nil, fmt.Errorf("failed to create DHT: %w", err)
 	}
 	node.dht = kadDHT
 
-	// Bootstrap the DHT
-	if err = kadDHT.Bootstrap(ctx); err != nil {
-		return nil, fmt.Errorf("failed to bootstrap DHT: %w", err)
-	}
+	// Bootstrap the DHT asynchronously
+	go func() {
+		if err := kadDHT.Bootstrap(ctx); err != nil {
+			node.messages <- Message{
+				From:      "System",
+				Content:   "⚠ DHT bootstrap failed - only local discovery available",
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
+			return
+		}
+
+		// Try to connect to bootstrap peers
+		connectedCount := 0
+		for _, peerInfo := range bootstrapAddrInfos {
+			if err := h.Connect(ctx, peerInfo); err == nil {
+				connectedCount++
+			}
+		}
+
+		if connectedCount > 0 {
+			node.messages <- Message{
+				From:      "System",
+				Content:   fmt.Sprintf("✓ Connected to %d bootstrap nodes - internet discovery enabled", connectedCount),
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
+		} else {
+			node.messages <- Message{
+				From:      "System",
+				Content:   "⚠ No bootstrap nodes reachable - only local discovery available",
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
+		}
+	}()
 
 	// Setup routing discovery
 	node.routingDiscovery = drouting.NewRoutingDiscovery(kadDHT)
@@ -126,10 +190,16 @@ func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 	// Setup mDNS for local peer discovery
 	mdnsService := mdns.NewMdnsService(h, "p2p-chat-mdns", &discoveryNotifee{node: node})
 	if err := mdnsService.Start(); err != nil {
-		// Don't fail if mDNS doesn't work, just log it
 		node.messages <- Message{
 			From:      "System",
-			Content:   "mDNS local discovery not available",
+			Content:   "⚠ mDNS local discovery not available",
+			Timestamp: time.Now(),
+			IsSelf:    false,
+		}
+	} else {
+		node.messages <- Message{
+			From:      "System",
+			Content:   "✓ Local network discovery (mDNS) enabled",
 			Timestamp: time.Now(),
 			IsSelf:    false,
 		}
@@ -137,7 +207,7 @@ func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 
 	node.messages <- Message{
 		From:      "System",
-		Content:   "✓ Node initialized with auto-discovery enabled",
+		Content:   "🚀 Node initialized - connecting to network...",
 		Timestamp: time.Now(),
 		IsSelf:    false,
 	}
