@@ -34,12 +34,12 @@ type Message struct {
 }
 
 type P2PNode struct {
-	host            host.Host
-	ctx             context.Context
-	messages        chan Message
-	mu              sync.RWMutex
-	peers           map[peer.ID]bool
-	dht             *dht.IpfsDHT
+	host             host.Host
+	ctx              context.Context
+	messages         chan Message
+	mu               sync.RWMutex
+	peers            map[peer.ID]network.Stream // Store streams instead of just bool
+	dht              *dht.IpfsDHT
 	routingDiscovery *drouting.RoutingDiscovery
 }
 
@@ -54,32 +54,59 @@ func (n *discoveryNotifee) HandlePeerFound(pi peer.AddrInfo) {
 		return
 	}
 
-	n.node.mu.Lock()
-	alreadyConnected := n.node.peers[pi.ID]
-	n.node.mu.Unlock()
+	n.node.mu.RLock()
+	_, alreadyConnected := n.node.peers[pi.ID]
+	n.node.mu.RUnlock()
 
 	// Skip if already connected
 	if alreadyConnected {
 		return
 	}
 
-	// Try to connect
-	if err := n.node.host.Connect(n.node.ctx, pi); err != nil {
-		return
-	}
-
-	// Create stream - this will trigger handleStream which adds to peers map
-	_, err := n.node.host.NewStream(n.node.ctx, pi.ID, ChatProtocol)
-	if err != nil {
-		return
-	}
-
 	n.node.messages <- Message{
 		From:      "System",
-		Content:   fmt.Sprintf("Auto-discovered peer on LAN: %s", pi.ID.String()),
+		Content:   fmt.Sprintf("🔍 mDNS discovered peer: %s, connecting...", pi.ID.String()),
 		Timestamp: time.Now(),
 		IsSelf:    false,
 	}
+
+	// Try to connect
+	if err := n.node.host.Connect(n.node.ctx, pi); err != nil {
+		n.node.messages <- Message{
+			From:      "System",
+			Content:   fmt.Sprintf("⚠ Failed to connect to mDNS peer: %v", err),
+			Timestamp: time.Now(),
+			IsSelf:    false,
+		}
+		return
+	}
+
+	// Create OUTBOUND stream - we must track it ourselves!
+	stream, err := n.node.host.NewStream(n.node.ctx, pi.ID, ChatProtocol)
+	if err != nil {
+		n.node.messages <- Message{
+			From:      "System",
+			Content:   fmt.Sprintf("⚠ Failed to create stream to mDNS peer: %v", err),
+			Timestamp: time.Now(),
+			IsSelf:    false,
+		}
+		return
+	}
+
+	// Track the outbound stream
+	n.node.mu.Lock()
+	n.node.peers[pi.ID] = stream
+	n.node.mu.Unlock()
+
+	n.node.messages <- Message{
+		From:      "System",
+		Content:   fmt.Sprintf("✓ Connected to %s (outbound mDNS)", pi.ID.String()),
+		Timestamp: time.Now(),
+		IsSelf:    false,
+	}
+
+	// Start reading from this stream
+	go n.node.readFromStream(stream)
 }
 
 func NewP2PNode(ctx context.Context) (*P2PNode, error) {
@@ -101,7 +128,7 @@ func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 		host:     h,
 		ctx:      ctx,
 		messages: make(chan Message, 100),
-		peers:    make(map[peer.ID]bool),
+		peers:    make(map[peer.ID]network.Stream), // Store streams
 	}
 
 	h.SetStreamHandler(ChatProtocol, node.handleStream)
@@ -213,47 +240,55 @@ func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 	return node, nil
 }
 
+// handleStream handles INCOMING streams (when someone connects to us)
 func (n *P2PNode) handleStream(s network.Stream) {
 	remotePeer := s.Conn().RemotePeer()
+	
 	n.mu.Lock()
-	n.peers[remotePeer] = true
+	n.peers[remotePeer] = s
 	n.mu.Unlock()
 
 	n.messages <- Message{
 		From:      "System",
-		Content:   fmt.Sprintf("✓ Connected to %s", remotePeer.String()),
+		Content:   fmt.Sprintf("✓ Connected to %s (incoming)", remotePeer.String()),
 		Timestamp: time.Now(),
 		IsSelf:    false,
 	}
 
-	go func() {
-		defer func() {
-			s.Close()
-			n.mu.Lock()
-			delete(n.peers, remotePeer)
-			n.mu.Unlock()
-			n.messages <- Message{
-				From:      "System",
-				Content:   fmt.Sprintf("✗ Disconnected from %s", remotePeer.String()),
-				Timestamp: time.Now(),
-				IsSelf:    false,
-			}
-		}()
+	// Start reading from stream
+	go n.readFromStream(s)
+}
 
-		r := bufio.NewReader(s)
-		for {
-			msg, err := r.ReadString('\n')
-			if err != nil {
-				return
-			}
-			n.messages <- Message{
-				From:      remotePeer.String(),
-				Content:   strings.TrimSpace(msg),
-				Timestamp: time.Now(),
-				IsSelf:    false,
-			}
+// readFromStream reads messages from a stream
+func (n *P2PNode) readFromStream(s network.Stream) {
+	remotePeer := s.Conn().RemotePeer()
+	
+	defer func() {
+		s.Close()
+		n.mu.Lock()
+		delete(n.peers, remotePeer)
+		n.mu.Unlock()
+		n.messages <- Message{
+			From:      "System",
+			Content:   fmt.Sprintf("✗ Disconnected from %s", remotePeer.String()),
+			Timestamp: time.Now(),
+			IsSelf:    false,
 		}
 	}()
+
+	r := bufio.NewReader(s)
+	for {
+		msg, err := r.ReadString('\n')
+		if err != nil {
+			return
+		}
+		n.messages <- Message{
+			From:      remotePeer.String(),
+			Content:   strings.TrimSpace(msg),
+			Timestamp: time.Now(),
+			IsSelf:    false,
+		}
+	}
 }
 
 // JoinRoom announces presence and discovers peers in a room
@@ -293,32 +328,74 @@ func (n *P2PNode) JoinRoom(roomName string) error {
 			return
 		}
 
+		// Keep discovering peers continuously
 		connectedCount := 0
+		peersSeen := make(map[peer.ID]bool)
+		
 		for peerInfo := range peerChan {
 			if peerInfo.ID == n.host.ID() {
 				continue
 			}
 
-			n.mu.Lock()
-			alreadyConnected := n.peers[peerInfo.ID]
-			n.mu.Unlock()
+			// Skip if we've already tried this peer
+			if peersSeen[peerInfo.ID] {
+				continue
+			}
+			peersSeen[peerInfo.ID] = true
+
+			n.mu.RLock()
+			_, alreadyConnected := n.peers[peerInfo.ID]
+			n.mu.RUnlock()
 
 			if alreadyConnected {
 				continue
 			}
 
+			n.messages <- Message{
+				From:      "System",
+				Content:   fmt.Sprintf("Found peer in room, connecting to %s...", peerInfo.ID.String()),
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
+
 			if err := n.host.Connect(n.ctx, peerInfo); err != nil {
+				n.messages <- Message{
+					From:      "System",
+					Content:   fmt.Sprintf("⚠ Failed to connect to peer: %v", err),
+					Timestamp: time.Now(),
+					IsSelf:    false,
+				}
 				continue
 			}
 
-			// Create stream - handleStream will track the peer
-			_, err := n.host.NewStream(n.ctx, peerInfo.ID, ChatProtocol)
+			// Create OUTBOUND stream - we must track it!
+			stream, err := n.host.NewStream(n.ctx, peerInfo.ID, ChatProtocol)
 			if err != nil {
+				n.messages <- Message{
+					From:      "System",
+					Content:   fmt.Sprintf("⚠ Failed to create stream: %v", err),
+					Timestamp: time.Now(),
+					IsSelf:    false,
+				}
 				continue
 			}
+
+			// Track the outbound stream
+			n.mu.Lock()
+			n.peers[peerInfo.ID] = stream
+			n.mu.Unlock()
+
+			n.messages <- Message{
+				From:      "System",
+				Content:   fmt.Sprintf("✓ Connected to %s (outbound room)", peerInfo.ID.String()),
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
+
+			// Start reading from this stream
+			go n.readFromStream(stream)
 
 			connectedCount++
-			// Note: handleStream will send the connection message with full ID
 		}
 
 		if connectedCount == 0 {
@@ -361,9 +438,11 @@ func (n *P2PNode) Connect(addr string) error {
 func (n *P2PNode) SendMessage(text string) error {
 	n.mu.RLock()
 	peerCount := len(n.peers)
-	peersCopy := make([]peer.ID, 0, peerCount)
-	for peerID := range n.peers {
-		peersCopy = append(peersCopy, peerID)
+	
+	// Copy streams to send to
+	streams := make(map[peer.ID]network.Stream)
+	for peerID, stream := range n.peers {
+		streams[peerID] = stream
 	}
 	n.mu.RUnlock()
 
@@ -372,16 +451,18 @@ func (n *P2PNode) SendMessage(text string) error {
 	}
 
 	successCount := 0
-	for _, peerID := range peersCopy {
-		stream, err := n.host.NewStream(n.ctx, peerID, ChatProtocol)
+	for peerID, stream := range streams {
+		_, err := stream.Write([]byte(text + "\n"))
 		if err != nil {
+			n.messages <- Message{
+				From:      "System",
+				Content:   fmt.Sprintf("⚠ Failed to send to %s: %v", peerID.String(), err),
+				Timestamp: time.Now(),
+				IsSelf:    false,
+			}
 			continue
 		}
-		_, err = stream.Write([]byte(text + "\n"))
-		stream.Close()
-		if err == nil {
-			successCount++
-		}
+		successCount++
 	}
 
 	if successCount == 0 {
