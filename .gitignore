@@ -1,5 +1,6 @@
 # Documentation folder (for development notes)
 status/
+dht/
 
 # Build output
 p2p-chat
