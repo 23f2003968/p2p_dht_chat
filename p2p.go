@@ -49,16 +49,17 @@ type discoveryNotifee struct {
 }
 
 func (n *discoveryNotifee) HandlePeerFound(pi peer.AddrInfo) {
-	n.node.mu.Lock()
-	defer n.node.mu.Unlock()
-
 	// Don't connect to ourselves
 	if pi.ID == n.node.host.ID() {
 		return
 	}
 
+	n.node.mu.Lock()
+	alreadyConnected := n.node.peers[pi.ID]
+	n.node.mu.Unlock()
+
 	// Skip if already connected
-	if n.node.peers[pi.ID] {
+	if alreadyConnected {
 		return
 	}
 
@@ -67,21 +68,18 @@ func (n *discoveryNotifee) HandlePeerFound(pi peer.AddrInfo) {
 		return
 	}
 
-	// Create stream
-	stream, err := n.node.host.NewStream(n.node.ctx, pi.ID, ChatProtocol)
+	// Create stream - this will trigger handleStream which adds to peers map
+	_, err := n.node.host.NewStream(n.node.ctx, pi.ID, ChatProtocol)
 	if err != nil {
 		return
 	}
 
 	n.node.messages <- Message{
 		From:      "System",
-		Content:   fmt.Sprintf("Auto-discovered peer on LAN: %s", pi.ID.ShortString()),
+		Content:   fmt.Sprintf("Auto-discovered peer on LAN: %s", pi.ID.String()),
 		Timestamp: time.Now(),
 		IsSelf:    false,
 	}
-
-	// Stream will be handled by the stream handler
-	stream.Close()
 }
 
 func NewP2PNode(ctx context.Context) (*P2PNode, error) {
@@ -223,7 +221,7 @@ func (n *P2PNode) handleStream(s network.Stream) {
 
 	n.messages <- Message{
 		From:      "System",
-		Content:   fmt.Sprintf("Connected to %s", remotePeer.ShortString()),
+		Content:   fmt.Sprintf("✓ Connected to %s", remotePeer.String()),
 		Timestamp: time.Now(),
 		IsSelf:    false,
 	}
@@ -236,7 +234,7 @@ func (n *P2PNode) handleStream(s network.Stream) {
 			n.mu.Unlock()
 			n.messages <- Message{
 				From:      "System",
-				Content:   fmt.Sprintf("Disconnected from %s", remotePeer.ShortString()),
+				Content:   fmt.Sprintf("✗ Disconnected from %s", remotePeer.String()),
 				Timestamp: time.Now(),
 				IsSelf:    false,
 			}
@@ -249,7 +247,7 @@ func (n *P2PNode) handleStream(s network.Stream) {
 				return
 			}
 			n.messages <- Message{
-				From:      remotePeer.ShortString(),
+				From:      remotePeer.String(),
 				Content:   strings.TrimSpace(msg),
 				Timestamp: time.Now(),
 				IsSelf:    false,
@@ -313,18 +311,14 @@ func (n *P2PNode) JoinRoom(roomName string) error {
 				continue
 			}
 
+			// Create stream - handleStream will track the peer
 			_, err := n.host.NewStream(n.ctx, peerInfo.ID, ChatProtocol)
 			if err != nil {
 				continue
 			}
 
 			connectedCount++
-			n.messages <- Message{
-				From:      "System",
-				Content:   fmt.Sprintf("✓ Connected to peer in room: %s", peerInfo.ID.ShortString()),
-				Timestamp: time.Now(),
-				IsSelf:    false,
-			}
+			// Note: handleStream will send the connection message with full ID
 		}
 
 		if connectedCount == 0 {
@@ -366,19 +360,32 @@ func (n *P2PNode) Connect(addr string) error {
 
 func (n *P2PNode) SendMessage(text string) error {
 	n.mu.RLock()
-	defer n.mu.RUnlock()
+	peerCount := len(n.peers)
+	peersCopy := make([]peer.ID, 0, peerCount)
+	for peerID := range n.peers {
+		peersCopy = append(peersCopy, peerID)
+	}
+	n.mu.RUnlock()
 
-	if len(n.peers) == 0 {
-		return fmt.Errorf("no connected peers")
+	if peerCount == 0 {
+		return fmt.Errorf("no connected peers (join a room with Ctrl+J or wait for local discovery)")
 	}
 
-	for peerID := range n.peers {
+	successCount := 0
+	for _, peerID := range peersCopy {
 		stream, err := n.host.NewStream(n.ctx, peerID, ChatProtocol)
 		if err != nil {
 			continue
 		}
-		_, _ = stream.Write([]byte(text + "\n"))
+		_, err = stream.Write([]byte(text + "\n"))
 		stream.Close()
+		if err == nil {
+			successCount++
+		}
+	}
+
+	if successCount == 0 {
+		return fmt.Errorf("failed to send to any peers")
 	}
 
 	n.messages <- Message{
@@ -407,6 +414,23 @@ func (n *P2PNode) GetAddresses() []string {
 
 func (n *P2PNode) GetPeerID() string {
 	return n.host.ID().String()
+}
+
+func (n *P2PNode) GetPeerCount() int {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	return len(n.peers)
+}
+
+func (n *P2PNode) GetPeers() []string {
+	n.mu.RLock()
+	defer n.mu.RUnlock()
+	
+	peers := make([]string, 0, len(n.peers))
+	for peerID := range n.peers {
+		peers = append(peers, peerID.String())
+	}
+	return peers
 }
 
 type model struct {
@@ -644,23 +668,26 @@ func (m model) View() string {
 	sb.WriteString(titleStyle.Render("🌐 P2P CHAT APPLICATION"))
 	sb.WriteString("\n\n")
 
-	// Peer ID
+	// Peer ID (full)
 	peerID := m.node.GetPeerID()
-	if len(peerID) > 20 {
-		peerID = peerID[:20] + "..."
-	}
 	sb.WriteString(labelStyle.Render("📍 Peer ID: "))
 	sb.WriteString(valueStyle.Render(peerID))
+	sb.WriteString("\n")
+	
+	// Connected Peers Count
+	peerCount := m.node.GetPeerCount()
+	sb.WriteString(labelStyle.Render("👥 Connected: "))
+	if peerCount == 0 {
+		sb.WriteString(valueStyle.Render("0 peers"))
+	} else {
+		sb.WriteString(valueStyle.Render(fmt.Sprintf("%d peer(s)", peerCount)))
+	}
 	sb.WriteString("\n")
 	
 	// Current Room
 	if m.currentRoom != "" {
 		sb.WriteString(labelStyle.Render("🏠 Room: "))
 		sb.WriteString(valueStyle.Render(m.currentRoom))
-		sb.WriteString("\n")
-	} else {
-		sb.WriteString(labelStyle.Render("🏠 Room: "))
-		sb.WriteString(valueStyle.Render("Not joined (press Ctrl+J)"))
 		sb.WriteString("\n")
 	}
 
