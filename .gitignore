@@ -3,7 +3,7 @@ status/
 dht/
 
 # Build output
-p2p-chat
+binary/
 
 # Node modules (if any)
 node_modules/
