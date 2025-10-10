@@ -1,0 +1,414 @@
+A Decentralized Peer-to-Peer Messaging Protocol with Strong Security and Privacy Guarantees
+
+<div align="center">
+<strong>1st Aadhi Rajan S</strong>
+
+
+
+<em>Dept. of Computer Science and Engineering
+
+
+
+Panimalar Engineering College
+
+
+
+Chennai, India
+
+
+
+211423104001@pec.edu</em>
+</div>
+
+
+
+<div align="center">
+<strong>2nd Ashwin S</strong>
+
+
+
+<em>Dept. of Computer Science and Engineering
+
+
+
+Panimalar Engineering College
+
+
+
+Chennai, India
+
+
+
+211423104064@pec.edu</em>
+</div>
+
+
+Abstract—In today's digital world, we've come to rely on messaging apps that promise privacy with end-to-end encryption. Yet, this promise often feels hollow. The centralized systems that power these apps create significant risks, from single points of failure that can knock out service for millions to the constant surveillance of our metadata—who we talk to, when, and from where. These architectural weaknesses undermine the very security they claim to provide, leading to a growing crisis of trust. This paper introduces a new way forward: the P2P Messaging Protocol, a truly decentralized communication system built to deliver security on every level. We achieve this by weaving together a powerful peer-to-peer networking framework with battle-tested cryptographic tools. Our foundation is the libp2p modular networking stack, which uses a Kademlia-based Distributed Hash Table (DHT) to let users find each other without any central server. For encryption, we integrate the core of the Signal Protocol: the Extended Triple Diffie-Hellman (X3DH) handshake for secure, asynchronous connections and the Double Ratchet algorithm to ensure every message is protected with forward secrecy and post-compromise security. The main contribution of this work is an architecture that fuses world-class cryptography with a resilient, decentralized network. The result is a messaging system that is inherently designed to resist the surveillance and control that plague today's communication platforms. Here, we offer a detailed look at the protocol's design, its cryptographic underpinnings, and its security guarantees, while also discussing its limitations and exciting possibilities for the future, such as integrating Asynchronous Ratcheting Trees for secure group chats.
+I. INTRODUCTION
+
+A. The Crisis of Trust in Centralized Communication
+
+Our digital lives are largely governed by centralized services. While these platforms have connected the globe in ways we once only dreamed of, their client-server design has also created a minefield of security and privacy problems that are becoming harder to ignore [1], [2]. When all data and control are funneled through a single company, it creates a massive target. A single successful cyberattack or even a technical glitch can bring the service down for everyone and expose the private data of millions [2], [3]. These systems are treasure troves for hackers, who relentlessly probe for weaknesses like unpatched software, poorly configured firewalls, and malware to breach entire networks [3], [4].
+
+The threat isn't just theoretical. In 2022 alone, the Indian Computer Emergency Response Team (CERT-In) managed nearly 1.4 million cybersecurity incidents [5]. While this number was slightly down from the previous year, specific attacks targeting communication systems skyrocketed, with phishing attacks jumping by 230% and malware attacks by 45% [5], [6]. These numbers paint a clear picture of the constant and evolving danger our digital infrastructure faces.
+
+But the problem goes deeper than just security breaches. The centralized model has created a profound erosion of personal privacy. Even when your messages are end-to-end encrypted, the servers that pass them along are logging vast amounts of metadata: your IP address, who you're talking to, and when [1]. This information can be just as revealing as the messages themselves, creating a detailed map of your social life, habits, and movements. This reality has bred deep public distrust. A 2023 Pew Research Center survey revealed that a staggering 81% of U.S. adults feel they have little to no control over the data companies collect about them, while 71% are worried about how the government uses that data [7]. This concern is mixed with a sense of helplessness; 67% of adults admit they understand very little about what companies do with their data, and 56% say they just agree to privacy policies without reading them, feeling resigned to the fact that their data will be exploited [8], [9].
+
+This exposes a fundamental flaw in modern "secure" messaging. We are offered powerful encryption to protect the content of our messages, but the context of our communication and the infrastructure it relies on are left wide open. It's a form of security theater, where we're made to feel safe by encryption while our broader privacy is being compromised by the system's very design [1]. The problem isn't the lock; it's the house it's built on.
+
+B. The Decentralization Paradigm Shift
+
+As an answer to the deep-seated problems of centralization, a new paradigm is emerging: decentralization. Peer-to-peer (P2P) networks, by their very nature, get rid of the need for central servers. Instead, they distribute control, data storage, and network tasks among the users themselves [10], [11]. This fundamental change in architecture directly tackles the vulnerabilities of the old model. With no single point of failure, P2P networks are far more resilient to attacks and outages [2], [10]. Data is spread across the network, making it incredibly difficult for anyone to pull off a massive data breach.
+
+This isn't just a technical upgrade; it's a response to a growing public demand for more transparency, freedom, and personal control in our digital lives [11]. Decentralized systems put users back in charge of their own data and identity, breaking their dependence on corporate gatekeepers. This design naturally fosters censorship resistance, as there's no central authority to pressure into blocking users or deleting content. There's a growing feeling in the tech world that decentralized tools are the necessary next step to fix the privacy and security issues that are baked into today's Web2 platforms [11]. On top of that, new data privacy laws are popping up all over the world, like GDPR in Europe and various state laws in the U.S. [12], [13]. With the average cost of a data breach hitting USD 4.44 million in 2025 [12], there's a strong financial and legal reason to make the switch. Decentralized systems, which are designed to minimize data collection, offer a smart way to reduce legal and financial risks.
+
+C. Contribution: The P2P Messaging Protocol
+
+This paper introduces the P2P Messaging Protocol, a new communication system designed for holistic security. It achieves this by embedding world-class cryptography into a truly decentralized architecture, addressing security at both the code and the network level.
+
+Our core contribution is the fusion of two powerful, open-source, and highly-respected technologies:
+
+    The libp2p Networking Stack: We use libp2p, a modular and flexible networking framework born out of the InterPlanetary File System (IPFS) project, as our P2P foundation [14], [15]. libp2p gives us a complete set of tools for building decentralized apps, including communication that works over any transport, NAT traversal for connecting through firewalls, and a powerful Kademlia Distributed Hash Table (DHT) for finding other users [14], [16].
+
+    The Signal Protocol's Cryptographic Core: For our end-to-end encryption, we implement the same cryptographic engine that powers the Signal Protocol, which is widely considered the gold standard in secure messaging [17], [18]. This includes the Extended Triple Diffie-Hellman (X3DH) protocol for setting up secure chats asynchronously and the Double Ratchet algorithm for providing forward secrecy and post-compromise security for every message sent.
+
+Our central argument is that by placing the provably secure engine of the Signal Protocol inside the resilient, serverless architecture of libp2p, our P2P Messaging Protocol offers a fundamentally better model for private communication. It gets rid of the single point of failure, dramatically reduces metadata leakage, and gives users true ownership over their identity and data. In doing so, it finally resolves the conflict between strong cryptography and weak architecture that plagues today's most popular apps.
+
+D. Paper Organization
+
+The rest of this paper is laid out as follows. Section II takes a look at related work, analyzing popular messaging apps and the foundational technologies we build upon. Section III dives into the system architecture, focusing on the libp2p networking layer and how peers find each other. Section IV explains our cryptographic design, detailing how we've implemented the X3DH and Double Ratchet algorithms in a P2P context and why we chose Rust as our programming language. Section V provides a thorough security analysis of the protocol. Section VI offers an evaluation and discussion, including a comparison with other systems and an honest look at our protocol's limitations. Finally, Section VII concludes the paper and points to exciting directions for future research.
+II. RELATED WORK
+
+To understand the contribution of the P2P Messaging Protocol, we need to place it in the context of existing communication technologies. In this section, we'll critically examine the big names in centralized messaging, review the formal security guarantees of the Signal Protocol, and trace the evolution of the decentralized technologies that form our protocol's foundation.
+
+A. Critical Analysis of Mainstream Messaging Systems
+
+A look at the messaging apps we use every day reveals a landscape of compromises, where security and privacy are often traded for convenience and profit.
+
+WhatsApp: As the most popular messaging app on the planet, WhatsApp's decision to implement the Signal Protocol for end-to-end encryption was a huge win for global privacy [19], [20]. However, its greatest weakness remains its centralized nature and its ownership by Meta (Facebook) [21]. This connection allows for the large-scale collection of user metadata—like your contact list, who you talk to most, and your IP address—which feeds into the parent company's massive data-driven business model [21], [22]. Security experts have also pointed out a subtle design choice that prioritizes convenience over absolute security. If a contact's security key changes, WhatsApp will automatically re-encrypt and resend any undelivered messages to the new key without blocking the message and explicitly warning the sender. This creates a potential opening for a man-in-the-middle attack if an account is ever compromised and its keys are swapped out without the sender's knowledge [19].
+
+Signal: Signal is the gold standard for secure centralized messaging. It's developed by a non-profit, is completely open-source, and is built on a philosophy of collecting as little data as possible [21]. Signal not only uses its own best-in-class protocol for E2EE but also builds in privacy features at the network level. For example, its "Sealed Sender" feature encrypts metadata to hide who is messaging whom, even from Signal's own servers [17], [23]. But even with these strengths, Signal's dependence on central servers for routing messages and distributing keys still leaves it vulnerable. The service can be blocked by governments, and its servers could be hit with denial-of-service attacks or be legally compelled to shut down, disrupting communication even if the messages themselves remain secure [1], [17].
+
+Telegram: Telegram's security is often misunderstood by the public. Unlike Signal and WhatsApp, end-to-end encryption is not on by default. It's an optional feature called "Secret Chats," which only works between two devices and doesn't support groups. All other standard cloud chats are only encrypted between your device and Telegram's servers, which means the company can access the plaintext of those conversations [22]. This server-side storage of unencrypted messages is a major security and privacy risk, putting Telegram far behind its competitors in terms of default user protection.
+
+B. The Signal Protocol: A Formal Security Benchmark
+
+The cryptographic heart of our protocol is the set of algorithms known as the Signal Protocol. We chose it because it has been rigorously studied by the academic community and has consistently been proven to be cryptographically sound, providing a powerful set of security guarantees [24], [25], [26], [27]. The protocol is not a single algorithm but a combination of carefully designed components:
+
+    Extended Triple Diffie-Hellman (X3DH): This is the protocol used to establish the initial shared secret key between two people. Its key innovation is that it works asynchronously, meaning Alice can start a secure chat with Bob even if Bob is offline. It works by having Bob publish a "prekey bundle" to a server ahead of time. Alice can then download this bundle and use it to calculate their shared secret [18], [28], [29].
+
+    Double Ratchet Algorithm: After X3DH establishes the initial secret, the Double Ratchet algorithm takes over for the rest of the conversation. It's responsible for generating a brand-new encryption key for every single message exchanged. This provides two powerful security properties: forward secrecy (if your keys are stolen today, your past messages are still safe) and post-compromise security (the protocol can "heal" itself, automatically becoming secure again after a temporary compromise) [18], [30], [31].
+
+Together, these components provide a suite of security features—confidentiality, integrity, authentication, and resilience—that has become the standard for modern secure messaging [17].
+
+C. Survey of Decentralized Communication Technologies
+
+The idea of peer-to-peer communication has come a long way. Early P2P file-sharing systems showed both the promise and the problems of decentralization. Napster, for instance, used a central server to help users find files. This was efficient, but it also created a single point of failure that ultimately led to its shutdown [32]. In response, systems like Gnutella went fully decentralized, using a "query flooding" model where searches were broadcast to everyone on the network. This was resilient but incredibly inefficient and couldn't scale [32].
+
+The shortcomings of these early systems led to the creation of structured P2P networks, particularly those based on Distributed Hash Tables (DHTs). A DHT is a decentralized system that works like a giant, distributed address book. Instead of one server holding all the information, the responsibility is shared among all the participants [32], [33]. By using a clever hashing system, DHTs allow any user to efficiently find the person responsible for a specific piece of information, achieving the decentralization of Gnutella with the efficiency of Napster [32], [34]. This evolution of P2P networking from a niche technology into a robust, general-purpose tool is what makes our protocol possible.
+
+libp2p is at the cutting edge of this modern P2P world. It's not a single protocol but a modular framework—a "networking stack"—that provides a collection of tools for building P2P applications [14], [15]. It handles the messy details of P2P networking, giving developers building blocks for things like transport protocols (TCP, QUIC, WebSockets), NAT traversal for getting through firewalls, stream multiplexing, and, most importantly for us, a production-ready implementation of the Kademlia DHT for finding other peers [14], [16]. By building on libp2p, our protocol stands on the shoulders of decades of research in distributed systems, allowing us to avoid the mistakes of the past.
+
+This review reveals a clear gap in the market. The systems with the best cryptography, like Signal, are stuck on centralized architectures. Meanwhile, many decentralized projects focus on the P2P architecture but often use less proven or ad-hoc cryptographic designs. The key innovation of the P2P Messaging Protocol is its deliberate and careful fusion of the best of both worlds: the formally analyzed cryptography of the Signal Protocol and the production-grade P2P framework of libp2p. This synthesis is the core contribution of our work.
+III. P2P MESSAGING PROTOCOL: SYSTEM ARCHITECTURE
+
+The architecture of the P2P Messaging Protocol is built from the ground up to embody the ideals of decentralization, resilience, and user control. It accomplishes this by using the modular components of the libp2p networking stack to create a serverless world where users can find each other, connect, and communicate securely.
+
+A. Architectural Principles
+
+Our design is guided by a few core principles that set it apart from traditional messaging systems:
+
+    True Decentralization: The system operates with absolutely no reliance on central servers for its core functions.
+
+    Peer-to-Peer First: The protocol always tries to establish a direct connection between users.
+
+    Resilience and Availability: The network is designed to be tough and resistant to censorship.
+
+    Interoperability: By building on libp2p, the protocol is well-positioned to work with other decentralized apps.
+
+B. The libp2p Networking Foundation
+
+libp2p is the bedrock of our protocol. We use several key libp2p modules: Transports (TCP, QUIC), Stream Multiplexing, and NAT Traversal (Hole Punching, Circuit Relay) [14]. These tools are essential for making the protocol work in the real world.
+
+C. Peer Identity and Discovery
+
+Every user on the network is identified by a unique PeerID, cryptographically generated from a public-private key pair [15], [35]. When a new user joins, they connect to a hardcoded list of trusted bootstrap nodes (the default IPFS nodes) to get an initial list of peers [36], [37]. After this initial step, the protocol switches to a Kademlia-based Distributed Hash Table (DHT) for all future user discovery [34], [38]. The DHT acts as a massive, decentralized address book. When Alice wants to find Bob, she performs an iterative, key-based routing search that efficiently narrows down the location of Bob's contact info in a logarithmic number of steps (O(logN)) [32], [33].
+IV. CRYPTOGRAPHIC DESIGN AND IMPLEMENTATION
+
+The security of the P2P Messaging Protocol is built on a powerful cryptographic foundation. We adapt the highly-vetted cryptographic core of the Signal Protocol to our decentralized architecture and use Rust as the implementation language for its memory safety guarantees [41], [42].
+
+A. Asynchronous Key Agreement: The X3DH Protocol
+
+We use the Extended Triple Diffie-Hellman (X3DH) protocol for asynchronous key agreement [28], [29]. Instead of a central server, the libp2p Kademlia DHT stores each user's "prekey bundle".
+
+    Key Publication (Bob): Bob publishes his bundle (Identity Key IKB​, Signed Prekey SPKB​, One-Time Prekeys OPKB​) to the DHT, using his PeerID as the key.
+
+    Initial Message (Alice): Alice fetches Bob's bundle from the DHT, verifies the signature on SPKB​ using IKB​, and then performs three or four Elliptic Curve Diffie-Hellman (ECDH) calculations with her own ephemeral key to derive a shared secret, SK=KDF(DH1∣∣DH2∣∣DH3∣∣DH4).
+
+    Receiving the Message (Bob): Bob uses the public keys in Alice's first message to perform the same DH calculations, arriving at the identical SK.
+
+B. Secure Session Management: The Double Ratchet Algorithm
+
+Once X3DH establishes the initial key, the Double Ratchet algorithm manages the ongoing session, providing forward secrecy and post-compromise security [30], [31]. It consists of two ratchets:
+
+    Symmetric-key Ratchet (KDF Chain): This advances with every message, using a KDF to derive a unique encryption key for that message and the next chain key. Since the KDF is a one-way function, past message keys cannot be derived from future chain keys [30].
+
+    Diffie-Hellman Ratchet: Periodically, users exchange new ephemeral DH public keys. The resulting DH output is used to re-seed the KDF chain. This provides "self-healing" properties; if an attacker compromises a user's keys, this step will re-establish a secure session that the attacker cannot access [30], [39], [40].
+
+C. Implementation Language: Rust for Security-Critical Systems
+
+We chose Rust for its compile-time memory safety guarantees, which eliminate common vulnerabilities like buffer overflows and use-after-free errors [41]. This provides a powerful defense-in-depth security model, protecting against risks at both the protocol design and implementation levels.
+
+Primitive
+	
+
+Algorithm
+	
+
+Function
+	
+
+Component
+
+Elliptic Curve DH
+	
+
+Curve25519
+	
+
+Asymmetric Key Agreement
+	
+
+X3DH, Double Ratchet
+
+Digital Signature
+	
+
+Ed25519
+	
+
+Prekey Authentication
+	
+
+X3DH
+
+Symmetric Encryption
+	
+
+AES-256 (GCM Mode)
+	
+
+Message Confidentiality & Integrity
+	
+
+Double Ratchet
+
+Key Derivation
+	
+
+HKDF-SHA256
+	
+
+Deriving Keys from Shared Secrets
+	
+
+X3DH, Double Ratchet
+
+Authentication Code
+	
+
+HMAC-SHA256
+	
+
+Message Authentication
+	
+
+Double Ratchet
+
+<div align="center">TABLE I. CRYPTOGRAPHIC PRIMITIVES</div>
+V. SECURITY ANALYSIS
+
+A. Threat Model
+
+We assume a powerful Dolev-Yao adversary who has complete control over the network. The adversary can read, intercept, modify, and delete any message. They can also compromise a user's device at any time to steal their private keys and can run malicious nodes on the P2P network to attempt eclipse or Sybil attacks.
+
+B. Analysis of Security Properties
+
+    Confidentiality and Integrity: Guaranteed by AES-256-GCM authenticated encryption in the Double Ratchet, preventing eavesdropping and tampering [31].
+
+    Authentication: Established during the X3DH handshake, where the derived shared secret is a function of both users' long-term identity keys, preventing impersonation [28].
+
+    Forward Secrecy: If an attacker steals keys, they cannot decrypt past messages. This is because ephemeral keys are used during X3DH, and the symmetric-key ratchet is a one-way chain [30], [43].
+
+    Post-Compromise Security: The session can "heal" after a key compromise. The DH ratchet introduces new entropy into the session, re-establishing a secure state that the attacker, who only has old key material, cannot break into [25], [39], [43].
+
+    Resistance to Centralized Attacks: The P2P design provides inherent resistance to single points of failure, censorship, and large-scale metadata surveillance [1], [2], [10].
+
+VI. EVALUATION AND DISCUSSION
+
+A. Qualitative Comparison
+
+Feature
+	
+
+P2P Messaging Protocol
+	
+
+Signal
+	
+
+WhatsApp
+
+Architecture
+	
+
+Decentralized (P2P)
+	
+
+Centralized
+	
+
+Centralized
+
+End-to-End Encryption
+	
+
+Default On
+	
+
+Default On
+	
+
+Default On
+
+Forward Secrecy
+	
+
+Yes (Double Ratchet)
+	
+
+Yes (Double Ratchet)
+	
+
+Yes
+
+Post-Compromise Security
+	
+
+Yes (Double Ratchet)
+	
+
+Yes (Double Ratchet)
+	
+
+Yes
+
+Metadata Aggregation
+	
+
+Minimal / Dispersed
+	
+
+Minimal
+	
+
+Extensive
+
+Censorship Resistance
+	
+
+High
+	
+
+Low
+	
+
+Low
+
+<div align="center">TABLE II. COMPARATIVE ANALYSIS OF MESSAGING PROTOCOLS</div>
+
+The protocol matches Signal's state-of-the-art cryptographic guarantees while providing superior resilience, censorship resistance, and metadata privacy due to its decentralized architecture [1], [17], [25].
+
+B. Performance and Scalability Considerations
+
+Decentralization introduces performance trade-offs, including potentially higher latency for DHT lookups and message relaying, and higher passive bandwidth usage for participating in the DHT. However, the Kademlia DHT is proven to scale efficiently to millions of users with lookup times of O(logN) [32].
+
+C. Limitations
+
+    Bootstrap Trust: The protocol relies on a hardcoded list of bootstrap nodes, introducing a small point of centralization and trust.
+
+    No Group Communication: The current design only supports one-to-one communication. Secure and efficient group chat is a major feature gap.
+
+    Asynchronous Message Delivery: Without a central server, reliably delivering messages to offline users is a complex problem that is not yet solved.
+
+VII. CONCLUSION AND FUTURE WORK
+
+A. Summary of Contributions
+
+This paper has presented the P2P Messaging Protocol, a system offering a holistic approach to security by fusing the resilient libp2p networking stack with the provably secure cryptography of the Signal Protocol. The result is a censorship-resistant system that structurally minimizes metadata collection, addressing the core architectural weaknesses of today's centralized messaging platforms.
+
+B. Future Directions
+
+    Secure Group Communication: The highest priority is integrating a group key agreement protocol like an Asynchronous Ratcheting Tree (ART), which extends the security properties of the Double Ratchet to groups [46], [47], [48], [49].
+
+    Enhanced Anonymity: Future work could explore routing libp2p traffic through an anonymity network like Tor to hide user IP addresses.
+
+    Incentivization and Persistence: A lightweight token system could be explored to reward nodes for providing reliable relaying and offline message storage.
+
+    Quantum Resistance: A critical future task is upgrading the protocol's elliptic-curve cryptography to post-quantum alternatives, such as replacing ECDH with a post-quantum KEM like ML-KEM, following the path of recent research like PQXDH [18], [43], [50].
+
+ACKNOWLEDGMENT
+
+The authors would like to thank Dr. Balaji, Professor, and Dr. A. Hemlathadevi, Professor, for their valuable guidance and support throughout this research project.
+REFERENCES
+
+[1] Cellcrypt, “Consumer messaging apps are not the solution,” White Paper.
+[2] M. S. Obaidat, et al., “A Comparative Study of Centralised and Decentralised Authentication Systems,” MDPI Sensors, vol. 24, no. 7, 2024.
+[3] GIAC, “Instant Messaging Security,” GSEC Paper.
+[4] PurpleSec, “Common Network Vulnerabilities.”
+[5] “1.39 million cyberattacks handled in 2022, phishing attacks rise: CERT-In,” Business Standard, 2023.
+[6] CERT-In, CERT-In Annual Report (2021).
+[7] Pew Research Center, “Views of data privacy risks, personal data and digital privacy laws,” 2023.
+[8] Pew Research Center, “Key findings about Americans and data privacy,” 2023.
+[9] Pew Research Center, “How Americans View Data Privacy,” 2023.
+[10] “Decentralized Communications: The Future of Business Connectivity with Blockchain,” FinancialContent, 2025.
+[11] Web3comVC, “The Evolving Communication Need: From Centralized to Decentralized,” Medium.
+[12] CookieYes, “Data Privacy Statistics,” 2025.
+[13] Proskauer, “Proskauer on Privacy: 2024 Reflections and 2025 Predictions,” 2025.
+[14] libp2p documentation, “Introduction to libp2p.”
+[15] Boosty Labs, “What is libp2p and why you should use it.”
+[16] Ensign Trading, “What Is Libp2p?,” Binance Square, 2024.
+[17] Wikipedia, “Signal Protocol.”
+[18] Signal Messenger, “Specifications.”
+[19] R. K. Dewri, et al., “Secure Messaging: Analysis of Signal Protocol Implementation in WhatsApp and Signal,” ResearchGate, 2018.
+[20] A. M. Al-Neami, et al., “Forensic Analysis of the Signal Messenger Application on Android Smartphones,” MDPI Applied Sciences, 2021.
+[21] W. Colville and C. McNally, “Signal vs. WhatsApp: Which Protects Your Privacy More?,” All About Cookies, 2025.
+[22] C. Edwards-Morrison, “Choose the Best Messaging App: WhatsApp vs Signal vs Telegram.”
+[23] LeapXpert, “WhatsApp vs. Signal: Privacy Features Compared in 2025,” 2025.
+[24] H. Wang, et al., “Formal analysis of the Signal protocol based on logic of events theory,” Nature, 2024.
+[25] D. Stebila, “A formal security analysis of the Signal messaging protocol,” Cryptology ePrint Archive, 2017.
+[26] K. Cohn-Gordon, et al., “A Formal Security Analysis of the Signal Messaging Protocol,” Cryptology ePrint Archive, 2016.
+[27] N. Kobeissi, et al., “A Formal Security Analysis of the Signal Messaging Protocol,” ResearchGate, 2017.
+[28] Signal Messenger, “The X3DH Key Agreement Protocol.”
+[29] T. Marlinspike and M. Perry, “The X3DH Key Agreement Protocol,” Signal Specification, 2016.
+[30] T. Marlinspike and M. Perry, “The Double Ratchet Algorithm,” Signal Specification, 2016.
+[31] Wikipedia, “Double Ratchet Algorithm.”
+[32] Wikipedia, “Distributed hash table.”
+[33] A. C., “Distributed Hash Tables (DHTs),” Medium, 2024.
+[34] GeeksforGeeks, “Distributed Hash Tables with Kademlia.”
+[35] L. de Jong, “Building an echo application with libp2p.”
+[36] R. Schneider, “Bootstrap Peers,” net-ipfs-engine documentation.
+[37] IPFS Cluster documentation, “Bootstrapping the Cluster.”
+[38] libp2p documentation, “Discovery & Routing Overview.”
+[39] Virgil Security, “Double Ratchet Algorithm,” E3Kit Fundamentals.
+[40] D. Valsamaras, “The Signal Protocol and the Double Ratchet Algorithm,” Medium.
+[41] Dice, “How Knowing Rust Can Help Your Cybersecurity Career.”
+[42] A. A., “Why Rust is Perfect for Cryptography & Security,” Medium.
+[43] Signal Messenger, “Signal Protocol Quantum Resistance,” 2023.
+[44] TrueConf, “Decentralized Messaging.”
+[45] Virgil Security, “Double Ratchet Encryption,” E3Kit Documentation.
+[46] Facebook Research, “On Ends-to-Ends Encryption: Asynchronous Group Messaging with Strong Security Guarantees.”
+[47] T. Marlinspike, et al., “Asynchronous Ratcheting Tree,” IETF Draft, 2020.
+[48] J. K. Liu, et al., “Anonymous Asynchronous Ratchet Tree Protocol for Group Messaging,” PubMed, 2021.
+[49] A. K. M. N. Islam, et al., “CART: Concurrent Asynchronous Ratchet Tree for Continuous Group Key Agreement,” IEEE Xplore, 2024.
+[50] Signal Messenger, “PQXDH: A New Post-Quantum Key Agreement Protocol,” 2023.

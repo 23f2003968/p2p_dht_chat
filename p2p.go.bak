@@ -111,7 +111,7 @@ func (n *discoveryNotifee) HandlePeerFound(pi peer.AddrInfo) {
 
 func NewP2PNode(ctx context.Context) (*P2PNode, error) {
 	// Create IPv6 multiaddr to listen on port 0 (random available port)
-	maddr, err := multiaddr.NewMultiaddr("/ip6/::/tcp/0")
+	maddr, err := multiaddr.NewMultiaddr("/ip6/::/tcp/8080")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create multiaddr: %w", err)
 	}
